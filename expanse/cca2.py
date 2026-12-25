@@ -4,7 +4,7 @@ covariate adjustment are defined below (one configuration per run; see cca2_conf
 
 env ANALYSIS = full | trio | ssc
   full: SUBSET (u22 | all | zhangu22 | p0 | p1 | p2 | p0u22 | src_<source> ...), PARTIAL ("" | source | source_family), WITHIN (1 = pTDT differences),
-        PCS (1 = also regress genotype PCs 1-10)
+        all analyses: PCS (default 1 since 2026-12-24 = genotype PC1-10, slopes within platform, in the adjustment covariates; 0 = none, tag _nopcs)
   trio: YSET (all | pgs | rare | all_nolof), U22 (1 | 0)
   ssc : COHORT (ssc | spark), YSET (pgs | all)
 env TASK = main | null | boot | combine ; CHUNK, NCHUNK (null/boot arrays); NPERM, NBOOT (totals)
@@ -14,7 +14,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, os.path.expanduser("~/rvh2")); import ccalib as CL
 
 OUT = os.path.expanduser("~/rvh2/agedx"); P = "/expanse/projects/sebat1/jsebat/pgs_rare_h2_drift/pheno"; CH = f"{OUT}/cca2_chunks"; os.makedirs(CH, exist_ok=True)
-E = os.environ.get; AN = E("ANALYSIS", "full"); TASK = E("TASK", "main"); K = 4
+E = os.environ.get; AN = E("ANALYSIS", "full"); TASK = E("TASK", "main"); K = 4; PCS = E("PCS", "1") == "1"
 PG = ["asd", "adhd_2022", "mdd_2025", "bip_2024", "scz_2022", "edu_2022", "iq_2018", "afb_2018", "height_2022"]
 RC = ["de novo, NDD genes", "de novo, other genes", "inherited, NDD genes", "inherited, other genes", "inherited LoF tier 1"]
 rd = lambda f: pd.read_csv(f"{P}/{f}", sep="\t").drop_duplicates("subject_sp_id").set_index("subject_sp_id")
@@ -43,7 +43,7 @@ def dummies(df, cols):
 def load():
     A = pd.read_parquet(f"{OUT}/full_probands.parquet")
     if AN == "full":
-        SUB, PARTIAL, WITHIN, PCS = E("SUBSET", "u22"), E("PARTIAL", ""), E("WITHIN", "0") == "1", E("PCS", "0") == "1"
+        SUB, PARTIAL, WITHIN = E("SUBSET", "u22"), E("PARTIAL", ""), E("WITHIN", "0") == "1"
         pro = A[A.cohort.eq("SPARK") & A.case & A.predicted_ancestry.eq("EUR")].copy()
         regage = pd.to_numeric(pro.sample_id.map(rd("spark_registration.tsv").age_at_registration_years), errors="coerce"); u22 = regage.lt(22)
         sel = {"all": pro.index == pro.index, "zhang": pro.zhang_era, "new": ~pro.zhang_era, "p0": pro.n_parents_genotyped.eq(0), "p1": pro.n_parents_genotyped.eq(1),
@@ -60,20 +60,6 @@ def load():
         zc = {"": [], "source": ["source"], "source_family": ["source", "n_parents_genotyped"]}[PARTIAL]
         Z = dummies(pro, zc) if zc else np.ones((len(pro), 1))
         tag += {"": "", "source": "_partial", "source_family": "_partialfam"}[PARTIAL]
-        if PCS:
-            pcs = pro[[f"PC{i}" for i in range(1, 11)]].apply(pd.to_numeric, errors="coerce")
-            # SPARK-WGS-2026_08 has no PCs in full_probands: use the PC-AiR scores computed for its split-GWAS stratum (allstrata_prep.sbatch), SDSM -> SP
-            J = "/expanse/projects/sebat1/j3guevar/SPARK-WGS-2026_08"
-            meta = pd.read_csv(f"{J}/rare/inherited-benchmark-20261010/SPARK.WGS.2026_08.sample_metadata.tsv", sep="\t", dtype=str).set_index("sample_id").ind_id
-            pa = pd.read_csv("/expanse/projects/sebat1/jsebat/cnv_drift/warrier_rep/spark_wgs_2026_08/pcair.sscore", sep="\t", dtype={"#IID": str})
-            pa["sp"] = pa["#IID"].map(meta); pa = pa.dropna(subset=["sp"]).drop_duplicates("sp").set_index("sp")
-            isnew = pro.source.eq("spark_wgs_2026_08")
-            for i in range(1, 11): pcs.loc[isnew, f"PC{i}"] = pro.loc[isnew, "sample_id"].map(pa[f"PC{i}_AVG"]).to_numpy()
-            print("PC coverage by source:", pcs.PC1.notna().groupby(pro.source).mean().round(3).to_dict(), flush=True)
-            ok = ok & pcs.notna().all(axis=1).to_numpy()
-            # PCs were computed per genotype set: regress them within platform (platform x PC interactions)
-            src = pd.get_dummies(pro.source.astype(str)).to_numpy(float)
-            Z = np.column_stack([Z] + [src * pcs[c].fillna(0).to_numpy()[:, None] for c in pcs.columns]); tag += "_pcs"
         singles = ["age at diagnosis", "deprivation (ADI)", "mother without degree", "low household income (third)", "maternal age", "minimal language", "ADHD", "birth year"] if not WITHIN else []
         D = dict(pro=pro, X=X, cont=cont, Yd=Yd, Z=Z, ok=ok, fam=pd.factorize(pro.family.fillna(pro.sample_id))[0], tag=tag, singles=singles, binfill=0.5)
     elif AN == "trio":
@@ -118,6 +104,15 @@ def load():
         Yd = pro[PG + (RC if YSET == "all" else [])].rename(columns={"asd": "asd_2026"}); ok = Yd.notna().all(axis=1).to_numpy()
         D = dict(pro=pro, X=X, cont=[True] * X.shape[1], Yd=Yd, Z=Z, ok=ok, fam=pd.factorize(pro.family.fillna(pro.sample_id))[0], tag=f"cca_harm_{COH}_{YSET}",
                  singles=[], binfill=None)
+    if PCS:   # default since 2026-12-24, every configuration: genotype PC1-10 of full_probands (complete for every platform), centred and
+        # given slopes within platform (each platform has its own PCA), added to the adjustment covariates Z; nobody is dropped
+        pro_ = D["pro"]; pcs = pro_[[f"PC{i}" for i in range(1, 11)]].apply(pd.to_numeric, errors="coerce")
+        pcs = pcs - pcs.groupby(pro_.source.to_numpy()).transform("mean")
+        print("PC coverage by source:", pcs.notna().all(axis=1).groupby(pro_.source.to_numpy()).agg(lambda s: f"{int(s.sum())}/{len(s)}").to_dict(), flush=True)
+        src = pd.get_dummies(pro_.source.astype(str)).to_numpy(float)
+        D["Z"] = np.column_stack([D["Z"]] + [src * pcs[c].fillna(0).to_numpy()[:, None] for c in pcs.columns])
+    else:
+        D["tag"] += "_nopcs"
     ok = D["ok"]
     D.update(Xn=D["X"].to_numpy(float)[ok], Y=D["Yd"].to_numpy(float)[ok], Z=D["Z"][ok], fam=D["fam"][ok], names=list(D["X"].columns),
              pro=D["pro"][ok].reset_index(drop=True), cont=np.array(D["cont"]))

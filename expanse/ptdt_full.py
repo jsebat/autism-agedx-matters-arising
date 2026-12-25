@@ -4,6 +4,7 @@ depression) polygenic scores are over-transmitted to later-diagnosed autistic pe
 pTDT once the child's ADHD (and adult registration, sex, diagnosis era) are in the model.
 pTDT = child score minus mean of both parents' scores, in SD of the mid-parent score within platform. Probands of European ancestry with both
 parents genotyped. Samples: registered before 22 (Zhang et al.'s criterion for within-case analyses; main) and all ages. OLS, family-clustered SEs.
+Child PC1-10 (slopes within platform) in every model since 2026-12-24.
 SSC has no age at diagnosis and is not included. Output (aggregate): ~/rvh2/agedx/ptdt_full.tsv"""
 import os
 import numpy as np, pandas as pd
@@ -30,14 +31,18 @@ dxm = num(reg.diagnosis_age); c["late"] = np.where(dxm > 120, 1.0, np.where(dxm 
 c["adhd"] = num(ho.behav_adhd); c["regage"] = num(reg.age_at_registration_years); c["adult_at_reg"] = c.regage.ge(18).astype(float)
 c["female"] = num(dx.sex.map({"Female": 1, "Male": 0})); _dxyr = num(env.birth_year) + dxm / 12; c["dx_recent"] = _dxyr.ge(2019).astype(float).where(_dxyr.notna())   # missing birth year stays missing (review fix)
 c["fam"] = pd.factorize(c.family.fillna(c.sample_id))[0]
+PCC = [f"PC{i}" for i in range(1, 11)]   # ancestry PCs (default since 2026-12-24): per-platform PCA, so centred and given slopes within platform
+for p_ in PCC: c[p_] = pd.to_numeric(c[p_], errors="coerce"); c[p_] = c[p_] - c.groupby("source")[p_].transform("mean")
+print("participants with PC1-10 by source:", c[PCC].notna().all(axis=1).groupby(c.source).agg(lambda s: f"{int(s.sum())}/{len(s)}").to_dict(), flush=True)
+PCT = "".join(f" + C(source):{p_}" for p_ in PCC)
 rows = []
 for samp, d in [("registered before 22", c[c.regage.lt(22)]), ("all ages", c)]:
     for p in PG:
         y = p + "_ptdt"
         for lab, f in [("age only", f"{y} ~ late"), ("+ ADHD", f"{y} ~ late + adhd"), ("+ ADHD, adult registration, sex, era", f"{y} ~ late + adhd + adult_at_reg + female + dx_recent")]:
             if samp == "registered before 22": f = f.replace(" + adult_at_reg", "")
-            x = d.dropna(subset=[y, "late", "adhd", "female", "dx_recent"])
-            m = smf.ols(f, data=x).fit(cov_type="cluster", cov_kwds={"groups": x.fam.to_numpy()})
+            x = d.dropna(subset=[y, "late", "adhd", "female", "dx_recent"] + PCC)
+            m = smf.ols(f + PCT, data=x).fit(cov_type="cluster", cov_kwds={"groups": x.fam.to_numpy()})
             for term in ["late", "adhd"]:
                 if term in m.params: rows.append(dict(sample=samp, pgs=p, model=lab, term=term, beta=m.params[term], se=m.bse[term], p=m.pvalues[term], n=int(m.nobs), n_late=int(x.late.sum())))
 T = pd.DataFrame(rows); T["lo95"] = T.beta - 1.96 * T.se; T["hi95"] = T.beta + 1.96 * T.se
@@ -46,9 +51,9 @@ T.to_csv(f"{OUT}/ptdt_full{'_samesrc' if SAMESRC else ''}.tsv", sep="\t", index=
 rng = np.random.default_rng(11); att = []
 for samp, d in [("registered before 22", c[c.regage.lt(22)]), ("all ages", c)]:
     for p in PG:
-        y = p + "_ptdt"; x = d.dropna(subset=[y, "late", "adhd", "female", "dx_recent"]).reset_index(drop=True)
+        y = p + "_ptdt"; x = d.dropna(subset=[y, "late", "adhd", "female", "dx_recent"] + PCC).reset_index(drop=True)
         def diff(z):
-            return smf.ols(f"{y} ~ late", data=z).fit().params["late"] - smf.ols(f"{y} ~ late + adhd", data=z).fit().params["late"]
+            return smf.ols(f"{y} ~ late{PCT}", data=z).fit().params["late"] - smf.ols(f"{y} ~ late + adhd{PCT}", data=z).fit().params["late"]
         g = x.groupby("fam").indices; fams = np.array(list(g)); bs = []
         for _ in range(300):
             dr = rng.choice(fams, len(fams)); bs.append(diff(x.iloc[np.concatenate([g[f] for f in dr])]))

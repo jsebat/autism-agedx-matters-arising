@@ -6,7 +6,7 @@ Sources
   PGS, SPARK arrays + iWGS v1.1 (and SSC): s3/.../pgs_results_v2/all_cohorts_with_ped_full.tsv (+ ASD 2026 leave-SPARK-wave-out score,
       jsebat/pgs_asd2026_loo/asd2026_loo_scores.tsv). These participants were available to Zhang et al. -> zhang_era = True.
   PGS, SPARK-WGS-2026_08: j3guevar/.../plink/pgs/analyses/scoring-ancestry-20261012/05_scores/*.sscore (SDSM IIDs); ASD = Grove April 2026 FULL GWAS (jsebat/pgs_asd2026_loo/scores/spark_wgs_2026_08.asd2026_full), not asd_loSSC,
-      ancestry 06_pca/ancestry/ancestry_probabilities.tsv, SDSM -> SP map rare/inherited-benchmark-20261010/SPARK.WGS.2026_08.sample_metadata.tsv.
+      ancestry 06_pca/ancestry/ancestry_probabilities.tsv, PC1-10 06_pca/global/global_pcs.tsv, SDSM -> SP map rare/inherited-benchmark-20261010/SPARK.WGS.2026_08.sample_metadata.tsv.
       The 212 already in pgs_results_v2 keep their older score (zhang_era = True).
   PGS standardisation: within source, to non-autistic relatives of the same source (as before).
   Pedigree: pheno/spark_pedigree_ids.tsv (SPARK); pheno/ssc_ids_sanders.csv (SSC, Sanders roles).
@@ -38,9 +38,13 @@ for p in PGS:
         sc = pd.read_csv(f"{D}/{p}.sscore", sep="\t", dtype={"#IID": str}).rename(columns={"#IID": "IID"})
     new = new.merge(sc[["IID", "SCORE1_AVG"]].rename(columns={"SCORE1_AVG": p}), on="IID", how="left")
 new = new.merge(anc[["IID", "ANCESTRY"]], on="IID", how="left")
+# PC1-10 of the release (added 2026-12-24 so that every analysis adjusts for ancestry): the release-wide PCA 06_pca/global/global_pcs.tsv,
+# identical to the PCs in the rare-variant sibling-family tables (r = 1.00); the other platforms carry the PCs of their own scoring PCA.
+gpc = pd.read_csv(f"{J}/plink/pgs/analyses/scoring-ancestry-20261012/06_pca/global/global_pcs.tsv", sep="\t", dtype={"#IID": str}).rename(columns={"#IID": "IID"})
+new = new.merge(gpc[["IID"] + [f"PC{i}_AVG" for i in range(1, 11)]].rename(columns={f"PC{i}_AVG": f"PC{i}" for i in range(1, 11)}), on="IID", how="left")
 new = pd.DataFrame(dict(source="spark_wgs_2026_08", sample_id=new.sp, case_status=np.where(new.asd_status.str.lower().eq("true"), "case", "control"),
-                        predicted_ancestry=new.ANCESTRY, **{p: new[p] for p in PGS}))
-pr("new release scored:", len(new), "| ancestry:", new.predicted_ancestry.value_counts().to_dict())
+                        predicted_ancestry=new.ANCESTRY, **{p: new[p] for p in PGS}, **{f"PC{i}": new[f"PC{i}"] for i in range(1, 11)}))
+pr("new release scored:", len(new), "| ancestry:", new.predicted_ancestry.value_counts().to_dict(), "| with PC1-10:", int(new.PC1.notna().sum()))
 new["zhang_era"] = False
 in_old = new.sample_id.isin(old.loc[old.source.str.startswith("spark"), "sample_id"])
 pr("new-release individuals also in older table (kept with older score):", int(in_old.sum()))

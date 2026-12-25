@@ -5,7 +5,9 @@
   siblings = unaffected siblings of the sibling-family cohorts (~/rvh2/out_dnm_v3, incl. SSC), classes with the same weights and the same
              within-cohort sibling standardization.
 Splits (SPARK survey codes, family-level value of the autistic child) for probands and siblings; parental age (per 10 years) for SPARK
-(spark_env) and SSC (harmonised SFARI_phenotypes table). SNV/indel only; de novo = SNV/indel. Output (aggregate):
+(spark_env) and SSC (harmonised SFARI_phenotypes table). SNV/indel only; de novo = SNV/indel.
+PCs (default since 2026-12-24): each burden is residualised on PC1-10 within cohort x group (probands: rare_full_cases.parquet; siblings:
+out_dnm_v3 tables); env PCS=0 reproduces the earlier analysis without PCs (outputs tagged _nopcs). Output (aggregate):
 ~/rvh2/agedx/rare_between_full{_all}.tsv, rare_between_full_parentage{_all}.tsv"""
 import os
 import numpy as np, pandas as pd
@@ -27,9 +29,19 @@ for k, ts in CAT.items():
     sibs[k] = (sibs[ts].fillna(0).to_numpy(float) * W[ts].to_numpy()).sum(1)
     ref = sibs.groupby("cohort")[k].agg(["mean", "std"]); sibs[k] = (sibs[k] - sibs.cohort.map(ref["mean"])) / sibs.cohort.map(ref["std"])
 pro["who"] = "probands"; sibs["who"] = "unaffected siblings"
-cols = ["sp", "cohort", "family_key", "who"] + list(CAT)
+PCC = [f"PC{i}" for i in range(1, 11)]; PCS = os.environ.get("PCS", "1") == "1"
+cols = ["sp", "cohort", "family_key", "who"] + list(CAT) + PCC
 df = pd.concat([pro[cols], sibs[cols]], ignore_index=True)
 df["fam"] = df.cohort + "|" + df.family_key.astype(str)
+if PCS:   # default since 2026-12-24: burdens residualised on PC1-10 within cohort x group (probands, siblings); every participant has PCs
+    P10 = df[PCC].to_numpy(float); okp = np.isfinite(P10).all(1)
+    for (c_, w_), ix in df.groupby(["cohort", "who"]).indices.items():
+        m = ix[okp[ix]]; print(f"PC adjustment, {c_} {w_}: {len(m)} of {len(ix)} with PC1-10", flush=True)
+        if len(m) < 50: continue
+        Zc = np.column_stack([np.ones(len(m)), P10[m]]); Yc = df.loc[m, list(CAT)].to_numpy(float)
+        df.loc[m, list(CAT)] = Yc - Zc @ np.linalg.lstsq(Zc, Yc, rcond=None)[0] + Yc.mean(0)
+else:
+    TAG += "_nopcs"
 sv = pd.read_csv(f"{P}/spark_survey.tsv", sep="\t").drop_duplicates("subject_sp_id").set_index("subject_sp_id")
 env = pd.read_csv(f"{P}/spark_env.tsv", sep="\t").drop_duplicates("subject_sp_id").set_index("subject_sp_id")
 hz = pd.read_csv("/expanse/projects/sebat1/s3/data/sebat/SFARI_phenotypes/spark_ssc_phenotypes_child.csv", low_memory=False)

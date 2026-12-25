@@ -7,6 +7,8 @@ population stratification and participation cancel within families).
 (b) Rare variants: autistic minus unaffected sibling in the same family, for each burden class (sibling-family cohorts: SPARK WES IDT / Twist,
     iWGS v1.1, SPARK-WGS-2026_08, SSC; out_dnm_v3), classes weighted and standardized to siblings within cohort as in rare_full.py;
     mean of within-family differences, family bootstrap 95% CI (2,000) and paired t-test.
+PCs (since 2026-12-24): (a) includes the child's PC1-10 (centred, slopes within platform; the intercept stays the mean pTDT). In (b) the
+comparison is between siblings of the same family, whose ancestry is shared, so PCs cancel and are not used.
 Output (aggregate): ~/rvh2/agedx/within_family_table_{pgs,rare}.tsv"""
 import os
 import numpy as np, pandas as pd
@@ -37,15 +39,19 @@ if os.path.exists(f"{OCC}/spark_gsa_v1.occstatus.sscore"):
 allA = A.set_index("sample_id")
 c = A[A.predicted_ancestry.eq("EUR") & A.n_parents_genotyped.eq(2) & A.mother.notna() & A.father.notna()].copy()
 c["autistic"] = c.case.astype(float); c["fam"] = pd.factorize(c.family.fillna(c.sample_id))[0]
+PCC = [f"PC{i}" for i in range(1, 11)]   # ancestry PCs (default since 2026-12-24): per-platform PCA, so centred and given slopes within platform
+for p_ in PCC: c[p_] = pd.to_numeric(c[p_], errors="coerce"); c[p_] = c[p_] - c.groupby("source")[p_].transform("mean")
+print("participants with PC1-10 by source:", c[PCC].notna().all(axis=1).groupby(c.source).agg(lambda s: f"{int(s.sum())}/{len(s)}").to_dict(), flush=True)
+PCT = "".join(f" + C(source):{p_}" for p_ in PCC)
 print("children with both parents genotyped:", c.groupby(["cohort", "autistic"]).size().to_dict(), flush=True)
 rows = []
 for p in PG:
     mid = (c.mother.map(allA[p]) + c.father.map(allA[p])) / 2; sd = mid.groupby(c.source).transform("std")
-    c["y"] = (c[p] - mid) / sd; x = c.dropna(subset=["y"])
+    c["y"] = (c[p] - mid) / sd; x = c.dropna(subset=["y"] + PCC)
     for who, d in [("autistic", x[x.autistic == 1]), ("unaffected siblings", x[x.autistic == 0])]:
-        m = smf.ols("y ~ 1", data=d).fit(cov_type="cluster", cov_kwds={"groups": d.fam.to_numpy()})
+        m = smf.ols("y ~ 1" + PCT, data=d).fit(cov_type="cluster", cov_kwds={"groups": d.fam.to_numpy()})
         rows.append(dict(pgs=p, group=who, n=len(d), ptdt=m.params.iloc[0], se=m.bse.iloc[0], p=m.pvalues.iloc[0]))
-    m = smf.ols("y ~ autistic", data=x).fit(cov_type="cluster", cov_kwds={"groups": x.fam.to_numpy()})
+    m = smf.ols("y ~ autistic" + PCT, data=x).fit(cov_type="cluster", cov_kwds={"groups": x.fam.to_numpy()})
     rows.append(dict(pgs=p, group="autistic minus unaffected", n=len(x), ptdt=m.params["autistic"], se=m.bse["autistic"], p=m.pvalues["autistic"]))
 T = pd.DataFrame(rows); T["lo95"] = T.ptdt - 1.96 * T.se; T["hi95"] = T.ptdt + 1.96 * T.se
 T.to_csv(f"{OUT}/within_family_table_pgs.tsv", sep="\t", index=False); pd.set_option("display.width", 200); print(T.round(4).to_string(index=False), flush=True)

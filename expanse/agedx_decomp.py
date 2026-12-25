@@ -5,6 +5,7 @@ platform; the contrast made by the Zhang, Grove et al. 2025 SPARK stratified GWA
   platform. Explained share of block k = sum over its terms of (mean_after10 - mean_before6) x coefficient (pooled model);
   'residual' = coefficient on after10 in the full model. Family-clustered bootstrap SEs (B = 200). Also reports the gap
   sequentially adjusted block by block, and the within-family pTDT difference for comparison.
+Since 2026-12-24 the blocks include ancestry: PC1-10, centred and given slopes within platform (platform x PC).
 Output: ~/rvh2/agedx/decomposition.tsv"""
 import os
 import numpy as np, pandas as pd
@@ -13,10 +14,17 @@ c = pd.read_parquet(f"{OUT}/cases.parquet"); c = c[c.stratum.isin(["before 6", "
 c["after10"] = (c.stratum == "after 10").astype(float)
 c["female"] = c.female.astype(float); c["adult"] = c.adult_at_reg.fillna(0).astype(float)
 c["era"] = c.era.replace("nan", "unknown")
+PCC = [f"PC{i}" for i in range(1, 11)]
+if not set(PCC) <= set(c.columns):
+    fp = pd.read_parquet(f"{OUT}/full_probands.parquet").drop_duplicates(["source", "sample_id"])[["source", "sample_id"] + PCC]
+    c = c.merge(fp, on=["source", "sample_id"], how="left")
+for p_ in PCC: c[p_] = pd.to_numeric(c[p_], errors="coerce"); c[p_] = c[p_] - c.groupby("source")[p_].transform("mean")
+print("cases with PC1-10 by source:", c[PCC].notna().all(axis=1).groupby(c.source).agg(lambda s: f"{int(s.sum())}/{len(s)}").to_dict(), flush=True)
+PCX = pd.concat({f"{s_}_{p_}": c[p_].fillna(0).where(c.source.eq(s_), 0.0) for s_ in sorted(c.source.unique()) for p_ in PCC}, axis=1)
 B = {"family structure": pd.get_dummies(c.n_par.astype(int), prefix="par", drop_first=True),
      "adult at registration": c[["adult"]], "sex": c[["female"]],
      "diagnosis era": pd.get_dummies(c.era, prefix="era", drop_first=True),
-     "platform": pd.get_dummies(c.source, prefix="plat", drop_first=True)}
+     "platform": pd.get_dummies(c.source, prefix="plat", drop_first=True), "ancestry PCs (within platform)": PCX}
 B = {k: v.astype(float) for k, v in B.items()}
 PGS = ["mdd_2025", "adhd_2022", "edu_2022", "iq_2018", "asd_2026", "bip_2024", "scz_2022"]
 fam = c.FID.astype(str).to_numpy(); fi, uf = pd.factorize(fam); rng = np.random.default_rng(3)

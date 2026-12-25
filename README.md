@@ -46,12 +46,13 @@ Numbering follows the manuscript (items numbered by first mention in the main te
 | Supplementary Table 1 | Data used in every analysis, by subcohort and role | manuscript builder (not in this repository) | `full_probands.py`, `supp_sample_table.py`, `combine_all.py` (split-GWAS counts), `greml_combine_all.py` |
 | Supplementary Table 2 | Broad survey: within-pair genetic correlation for every split | `letter_figs.py` (survey table) | as Fig. 1 |
 | Supplementary Table 3 | Summary statistics used for polygenic scores | manuscript builder | `score_asd2026_loo.sh`, `score_wgs2026_asd.sbatch` (autism score); other weights from the lab collection (see `README_DATA_WARNING.md`) |
-| Supplementary Table 4 | Polygenic axes by sample, platform, family structure, genetic PCs; SSC replication | manuscript builder | `cca2.py` (configurations in `cca2_configs.cfg`, including `PCS=1` and SSC) |
+| Supplementary Table 4 | Polygenic axes by sample, platform, family structure, genetic PCs; SSC replication | manuscript builder | `cca2.py` (configurations in `cca2_configs.cfg`; PCs in every configuration, `PCS=0` = the no-PC sensitivity; SSC) |
 | Supplementary Table 5 | Strength of each axis relative to age at diagnosis | manuscript builder | `cca2.py` (single-characteristic models, paired bootstrap; `*_single.tsv`, `*_ratio.tsv`) |
 | Supplementary Table 6 | Within-family associations of the genetic predictors with autism | manuscript builder | `within_family_table.py` |
 | Supplementary Table 7 | Power | manuscript builder; `survey_power.py` (split-GWAS power) | `cca2.py` (`POWER=1`) |
 | Supplementary Table 8 | Recording by family structure and its effect on the EDU/SES associations | manuscript builder | `cca2.py` (`MISSBIAS=1`) |
-| Supplementary Table 9 | Tier-1 loss-of-function variants in NDD/ASD genes: carrier parents by education, income and deprivation; autistic children vs unaffected siblings; most frequent genes | manuscript builder | `rv_ses_parents.py` (parental education from `figures_and_analysis/extract_parent_edu.py`) |
+| Supplementary Table 9 | Tier-1 loss-of-function variants in NDD/ASD genes: carrier parents by education, income and deprivation; autistic children vs unaffected siblings; most frequent genes | manuscript builder | `rv_ses_parents.py` (parental education from `figures_and_analysis/extract_parent_edu.py`; `ANC=eur` = parents labelled European only) |
+| Supplementary Table 10 | Tier-1 loss-of-function variants only, by age at diagnosis (deprivation as positive control) | manuscript builder | `rv_agedx_lof.py` |
 | Supplementary Fig. 1 | Two factors from one autism liability (simulation) | `sim_figure.py` | `sim_twofactor.py`, `sim_twofactor2.py` |
 | Supplementary Fig. 2 | Fig. 1 restricted to the arrays (data available to Zhang et al.) | `letter_figs.py` (`DATA=arrays`) | `mgwas_prep.sbatch`, `rep_prep.sbatch`, `rep_pheno.py`, `survey_pheno.py`, `null_pheno.py`, `rep_gwas.sbatch`, `survey_run.sbatch`, `null_run.sbatch`, `rep_combine.py`, `rep_ldsc.sbatch`, `survey_ldsc.sbatch`, `null_ldsc.sbatch` |
 | Supplementary Fig. 3 | SNP heritability of the stratifiers among autistic participants | `letter_figs2.py` | `greml_all.sbatch` (runs `greml_pheno_all.py`), `greml_combine.sbatch` (`greml_combine_all.py`) |
@@ -61,6 +62,13 @@ Numbering follows the manuscript (items numbered by first mention in the main te
 The manuscript builders (text, table assembly, docx/PDF) are not included; every number they print comes from the aggregate outputs of the scripts above. Exploratory analyses that do not feed any manuscript item, including an earlier version of the canonical correlation analysis, are not included.
 
 No copy-number variants are used anywhere in this analysis: every rare-variant result is from coding SNVs and indels (de novo and inherited).
+
+**Ancestry.** Every analysis adjusts for genetic principal components 1–10 (default since 24 December 2026; `PCS=0` reproduces the earlier versions, outputs tagged `_nopcs`).
+- Split GWAS and GREML: 10 PCs as quantitative covariates, as before.
+- Polygenic-score analyses (`ed3_full.py`, `ptdt_full.py`, `agedx_decomp.py`, `within_family_table.py`, `cca2.py`): PCs centred and given separate slopes within each genotype platform, because each platform has its own PCA. PCs for the 2026 whole-genome release come from that release's own PCA (`full_probands.py`; `full_probands_add_pcs.py` added them to the existing table without changing anything else).
+- Rare-variant analyses (`rare_full.py`, `rare_between_full.py`, `rv_agedx_lof.py`, `rv_ses_parents.py`): burdens residualised on PCs within cohort, or PCs as covariates. Every participant has PCs.
+- Rare-variant probands are all of European ancestry (`rv_ancestry_check.py`); `rv_pc_coverage.py` documents PC coverage and sources. Within-sibship comparisons need no PCs, because siblings share ancestry.
+- `rerun_with_pcs.sh` reruns the affected analyses.
 
 
 ## Pipeline (in order)

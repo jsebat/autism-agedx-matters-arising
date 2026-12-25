@@ -10,6 +10,11 @@ Classes (as before): De novo - NDD genes, De novo - other genes, Inherited - NDD
 Splits: SPARK survey codes (spark_survey.tsv) + age at diagnosis thirds; SSC has no survey codes, so SSC probands enter
   only the CCA. Per split: 4-vector d (high minus low), Wald chi2 (4 df; 2 df de novo; 2 df inherited) from a 1,000-replicate family
   bootstrap, and the paired bootstrap difference in norm vs age at diagnosis.
+Ancestry: no filter is applied here because the input tables are already European-only: every legacy trio proband (13,110) and every
+  SPARK-WGS-2026_08 proband (970) carries predicted_ancestry == "EUR" in agedx/full_probands.parquet (checked by rv_ancestry_check.py, 2026-12-24).
+  PCs (default since 2026-12-24): burdens are residualised on PC1-10 within cohort. Legacy trio tables carry PC1-10; SSC and SPARK-WGS-2026_08
+  probands take the PC1-10 of the sibling-family tables (out_dnm_v3; for the release, its own PCA 06_pca/global). Every proband has PCs.
+  env PCS=0 reproduces the earlier analysis without PCs (outputs tagged _nopcs).
 Outputs: ~/rvh2/agedx/rare_full_cases.parquet (participant-level, Expanse only), rare_compare_full{_all}.tsv, rare_full_counts.txt (aggregate)"""
 import os, io
 import numpy as np, pandas as pd
@@ -26,15 +31,18 @@ CAT = {"de novo, NDD genes": cell(["dnm"], ["ndd"]), "de novo, other genes": cel
 CATS = list(CAT)[:4]
 W = pd.read_csv("/expanse/projects/sebat1/jsebat/pgs_rare_h2_drift_full/results/collider_weights.tsv", sep="\t", index_col=0).iloc[:, 0]
 ALLC = sorted({c for v in CAT.values() for c in v})
+PCS = os.environ.get("PCS", "1") == "1"; PCC = [f"PC{i}" for i in range(1, 11)]
 # ---- probands and siblings
 parts = []
 for c in ["spark_wgs", "spark_wes_twist", "spark_wes_idt"]:
-    x = pd.read_parquet(f"{H}/out_trio/{c}.parquet"); x["family_key"] = x.family_id.astype(str); parts.append(x[["sample", "cohort", "case", "family_key"] + ALLC])
+    x = pd.read_parquet(f"{H}/out_trio/{c}.parquet"); x["family_key"] = x.family_id.astype(str)
+    parts.append(x[["sample", "cohort", "case", "family_key"] + ALLC + [p for p in PCC if p in x.columns]])
 for c in ["ssc", "spark_wgs_new"]:
-    x = pd.read_parquet(f"{H}/out_dnm_v3/{c}.parquet"); parts.append(x[x.case.eq(1)][["sample", "cohort", "case", "family_key"] + ALLC])
+    x = pd.read_parquet(f"{H}/out_dnm_v3/{c}.parquet"); parts.append(x[x.case.eq(1)][["sample", "cohort", "case", "family_key"] + ALLC + [p for p in PCC if p in x.columns]])
 pro = pd.concat(parts, ignore_index=True)
 meta = pd.read_csv(f"{J}/rare/inherited-benchmark-20261010/SPARK.WGS.2026_08.sample_metadata.tsv", sep="\t", dtype=str).set_index("sample_id")
 pro["sp"] = np.where(pro.cohort.eq("spark_wgs_new"), pro["sample"].map(meta.ind_id), pro["sample"])
+pr("probands with PC1-10 by cohort:", pro[PCC].notna().all(axis=1).groupby(pro.cohort).agg(lambda s: f"{int(s.sum())}/{len(s)}").to_dict())
 pri = {"spark_wgs": 0, "spark_wes_twist": 1, "spark_wes_idt": 2, "spark_wgs_new": 3, "ssc": 0}
 pro["pri"] = pro.cohort.map(pri); n0 = len(pro); pro = pro.sort_values("pri").drop_duplicates("sp").drop(columns="pri")
 pr("probands before/after de-duplication:", n0, len(pro))
@@ -48,7 +56,7 @@ reg = pd.read_csv(f"{P}/spark_registration.tsv", sep="\t").drop_duplicates("subj
 pro["reg_age"] = pd.to_numeric(pro.sp.map(reg.age_at_registration_years), errors="coerce")
 pro["u22"] = pro.reg_age.lt(22) | pro.cohort.eq("ssc")
 pr("probands by cohort (all / registered before 22):"); pr(pro.groupby("cohort").agg(all=("sp", "size"), u22=("u22", "sum")).to_string())
-if not os.environ.get("ADJ"): pro.to_parquet(f"{OUT}/rare_full_cases.parquet", index=False)   # sensitivity runs never rewrite the shared table
+if not os.environ.get("ADJ") and PCS: pro.to_parquet(f"{OUT}/rare_full_cases.parquet", index=False)   # sensitivity runs never rewrite the shared table
 a = pro[pro.u22].copy() if U22 else pro.copy()
 a = a[~a.cohort.eq("ssc")].reset_index(drop=True)   # splits need SPARK survey codes
 # ---- splits, age-at-diagnosis thirds defined among SPARK autistic registrants of the same age criterion
@@ -76,6 +84,15 @@ if ADJ == "cohort_parage":
     Y[~keep_pa] = np.nan
     TAG += "_parage"
 if ADJ: TAG += "_strat"
+if PCS:   # residualise the four burdens on PC1-10 within each cohort; nobody is dropped (rows without PCs stay unadjusted, counted below)
+    P10 = a[PCC].to_numpy(float); okp = np.isfinite(P10).all(1)
+    for c_ in COH:
+        m = (coh == c_) & okp & np.isfinite(Y).all(1)
+        pr(f"PC adjustment, {c_}: {int(m.sum())} of {int((coh == c_).sum())} probands have PC1-10")
+        if m.sum() < 50: continue
+        Zc = np.column_stack([np.ones(m.sum()), P10[m]]); Y[m] = Y[m] - Zc @ np.linalg.lstsq(Zc, Y[m], rcond=None)[0] + Y[m].mean(0)
+else:
+    TAG += "_nopcs"
 def dvec(w, g):
     ok = np.isfinite(g) & np.isfinite(Y).all(1)
     if not ADJ:

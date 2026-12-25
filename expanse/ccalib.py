@@ -122,9 +122,11 @@ def fl_perm(Y, Z, fam, rng):
 
 
 def boot_rows(fam, rng):
-    """Family bootstrap: resample families with replacement; returns row index and new family labels."""
+    """Family bootstrap: resample families with replacement; returns row index and family labels for the resample.
+    Fix (2026-12-24, review): every copy of a family drawn more than once keeps the ORIGINAL family label, so folds() puts all copies in the
+    same fold. Before, each copy got its own label and copies could land in training and test folds (leakage; CIs biased upward)."""
     uf, inv = np.unique(fam, return_inverse=True)
     rows_by = np.split(np.argsort(inv, kind="stable"), np.cumsum(np.bincount(inv))[:-1])
     draw = rng.integers(0, len(uf), len(uf))
-    idx = np.concatenate([rows_by[d] for d in draw]); newf = np.concatenate([np.full(len(rows_by[d]), i) for i, d in enumerate(draw)])
+    idx = np.concatenate([rows_by[d] for d in draw]); newf = np.concatenate([np.full(len(rows_by[d]), d) for d in draw])
     return idx, newf
