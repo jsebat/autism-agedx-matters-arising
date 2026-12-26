@@ -58,13 +58,14 @@ def gstruct(Ym, B):
 def choose_lam(X, cont, Y, Z, fam, seed, binfill):
     """Inner family CV on the given (training) rows: penalty maximizing the held-out first canonical correlation."""
     f = folds(fam, np.random.default_rng(seed)); best = (-np.inf, LAMS[0])
-    for L in LAMS:
-        u = np.empty(len(Y)); v = np.empty(len(Y))
-        for q in range(NF):
-            a, b = f != q, f == q
-            Xa, Xb, Ya, Yb, _ = make(X, cont, Y, Z, a, b, binfill)
-            A, B, _ = fit(Xa, Ya, L, 1); u[b] = (Xb @ A)[:, 0]; v[b] = (Yb @ B)[:, 0]
-        r = np.corrcoef(u, v)[0, 1]
+    u = np.empty((len(LAMS), len(Y))); v = np.empty((len(LAMS), len(Y)))
+    for q in range(NF):   # preprocessing does not depend on the penalty: done once per fold (2026-12-26, speed only, same results)
+        a, b = f != q, f == q
+        Xa, Xb, Ya, Yb, _ = make(X, cont, Y, Z, a, b, binfill)
+        for i, L in enumerate(LAMS):
+            A, B, _ = fit(Xa, Ya, L, 1); u[i, b] = (Xb @ A)[:, 0]; v[i, b] = (Yb @ B)[:, 0]
+    for i, L in enumerate(LAMS):
+        r = np.corrcoef(u[i], v[i])[0, 1]
         if r > best[0]: best = (r, L)
     return best[1]
 

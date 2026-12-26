@@ -110,11 +110,12 @@ def load():
         pcs = pcs - pcs.groupby(pro_.source.to_numpy()).transform("mean")
         print("PC coverage by source:", pcs.notna().all(axis=1).groupby(pro_.source.to_numpy()).agg(lambda s: f"{int(s.sum())}/{len(s)}").to_dict(), flush=True)
         src = pd.get_dummies(pro_.source.astype(str)).to_numpy(float)
-        D["Z"] = np.column_stack([D["Z"]] + [src * pcs[c].fillna(0).to_numpy()[:, None] for c in pcs.columns])
+        D["PCZ"] = np.column_stack([src * pcs[c].fillna(0).to_numpy()[:, None] for c in pcs.columns]); D["Z"] = np.column_stack([D["Z"], D["PCZ"]])
     else:
+        D["PCZ"] = np.empty((len(D["pro"]), 0))
         D["tag"] += "_nopcs"
     ok = D["ok"]
-    D.update(Xn=D["X"].to_numpy(float)[ok], Y=D["Yd"].to_numpy(float)[ok], Z=D["Z"][ok], fam=D["fam"][ok], names=list(D["X"].columns),
+    D.update(Xn=D["X"].to_numpy(float)[ok], Y=D["Yd"].to_numpy(float)[ok], Z=D["Z"][ok], PCZ=D["PCZ"][ok], fam=D["fam"][ok], names=list(D["X"].columns),
              pro=D["pro"][ok].reset_index(drop=True), cont=np.array(D["cont"]))
     return D
 
@@ -166,7 +167,7 @@ if TASK == "main":
                     rows.append(dict(characteristic=c, axis=j + 1, n=n, n_families=nf, r=r_, lo95=lo, hi95=hi, mde_r_80pct_bonf=float(np.tanh(zcrit * sez))))
             pd.DataFrame(rows).to_csv(f"{OUT}/{tag}_power.tsv", sep="\t", index=False)
         if E("MISSBIAS", "0") == "1":
-            fs = D["pro"].n_parents_genotyped.to_numpy(); Zs = dummies(D["pro"], ["source"]); rows = []
+            fs = D["pro"].n_parents_genotyped.to_numpy(); Zs = np.column_stack([dummies(D["pro"], ["source"]), D["PCZ"]]); rows = []
             for c in Xraw.columns:
                 rec = Xraw[c].notna().to_numpy(); row = dict(characteristic=c, pct_recorded=100 * rec.mean(), **{f"pct_recorded_{k}par": 100 * rec[fs == k].mean() for k in (0, 1, 2)})
                 for j in (0, 1): row[f"r_missing_axis{j + 1}"] = float(np.corrcoef(resid((~rec).astype(float), Zs), resid(V[:, j], Zs))[0, 1])
