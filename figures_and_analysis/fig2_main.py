@@ -104,7 +104,7 @@ SHORT = {"late walking (top vs bottom third)": "late walking", "motor delay": "m
 OFFB = {"motor delay": (-12, 6), "late walking (top vs bottom third)": (-28, -10), "high SCQ": (3, 4), "SCQ (top vs bottom third)": (3, 4), "RBS-R (top vs bottom third)": (-38, 4),
         "intellectual disability": (3, 3), "low Vineland ABC (bottom vs top third)": (3, -7), "age at diagnosis (top vs bottom third)": (-58, -14)}
 LEAD = {"intellectual disability": ((0.40, 0.37), "center"), "motor coordination problems (DCDQ)": ((0.64, 0.30), "center"),
-        "late walking (top vs bottom third)": ((0.92, 0.30), "center"), "motor delay": ((1.12, 0.24), "center"),
+        "late walking (top vs bottom third)": ((0.92, 0.30), "center"), "motor delay": ((1.14, 0.27), "center"),
         "low Vineland ABC (bottom vs top third)": ((0.13, 0.30), "center"),
         "late first words (top vs bottom third)": ((0.52, -0.10), "left"), "early onset concern": ((0.72, -0.025), "left"),
         "age at diagnosis (top vs bottom third)": ((-0.13, 0.035), "right"), "ADHD (yes vs no)": ((-0.13, -0.04), "right"),
@@ -126,7 +126,7 @@ allx = CP.loc[DEV + SES + AGE + OTH, "dnm"]; ally = CP.loc[DEV + SES + AGE + OTH
 b.set_xlim(min(allx.min(), 0) - 0.12, max(allx.max(), 0) + 0.25); b.set_ylim(min(ally.min(), 0) - 0.06, max(ally.max(), 0) + 0.06)
 b.axhline(0, color=MUTED, lw=0.5); b.axvline(0, color=MUTED, lw=0.5)
 LEN_DEV_B = float(np.mean([np.hypot(CP.loc[s, "dnm"], CP.loc[s, "inh"]) for s in DEV])); LEN_SES_B = float(np.mean([np.hypot(CP.loc[s, "dnm"], CP.loc[s, "inh"]) for s in SES[:3]]))
-axisline(b, PB[1], LEN_DEV_B, "DEV", ha="left", dx=0.0, dy=0.0, back=0.0, lab_at=1.95)
+axisline(b, PB[1], LEN_DEV_B, "DEV", ha="left", dx=0.0, dy=-0.02, back=0.0, lab_at=1.95)
 axisline(b, PB[2], LEN_SES_B, "EDU/SES", ha="center", dx=0.0, dy=0.025, back=0.0)
 b.set_xlabel("de novo burden difference (s.d.)\n(De novo - NDD genes + De novo - other genes)"); b.set_ylabel("inherited burden difference (s.d.)\n(Inherited - NDD + Inherited - other genes)")
 b.set_title("b  Rare variants support 2 orthogonal\n    EDU/SES and DEV axes", loc="left", fontweight="bold", fontsize=7.2)
@@ -183,7 +183,7 @@ d.legend(frameon=False, fontsize=5.4, loc="upper right")
 d.set_title(f"d  Strength of each genetic axis\n    (same {int(cvB.n.iloc[0]):,} trio probands, {len(stB)} characteristics)", loc="left", fontweight="bold", fontsize=7.2)
 # (e) what defines each axis (combined analysis): its top-loading characteristic vs age at diagnosis, |loading| and rank among all characteristics
 w2 = 0.36; TOPS = []
-SHORTX = {"deprivation (ADI)": "ADI", "CBCL externalizing": "externalizing", "minimal language": "language"}
+SHORTX = {"deprivation (ADI)": "ADI", "CBCL externalizing": "externalizing", "minimal language": "language", "age at registration": "reg. age"}
 for j in range(4):
     col_ = stB[COMP[AX[j]]].abs().sort_values(ascending=False); ad = col_["age at diagnosis"]; rk = list(col_.index).index("age at diagnosis") + 1
     oth = col_.drop("age at diagnosis"); top = oth.index[0]   # top-loading characteristic other than age at diagnosis
